@@ -442,9 +442,11 @@
 <script>
 // ══════════════════════════════════════════
 //  設定區：填入你的 Apps Script URL
-//  （DanceSoul Sheet ID: 1oiB4hlxfUXZLYXeH9RvN50N5saZ4OhBu__7y6MxXNy0）
 // ══════════════════════════════════════════
-const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyt3ACXeHVivam-RofGPdc9GwbujNufoW55gWTsVbEq7ehiA8iKm0xxGqa2ArRaotcuqg/exec';
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyrATGwvPm9jgEOefX82PsBwjlXa6gDLJdiHIpDXIu5trXU8_PxxvZV3zEQt67ByrApGw/exec';
+
+// 打卡碼：掃描教室平板的 QR Code 後，會帶在網址的 ?t= 後面
+const QR_TOKEN = new URLSearchParams(location.search).get('t') || '';
 
 const WEEKDAYS = ['日','一','二','三','四','五','六'];
 
@@ -472,6 +474,7 @@ let pinNewTemp = '';     // 設定新 PIN 時暫存第一次輸入
 
 // ── 初始化 ──
 async function init() {
+  if (!QR_TOKEN) { needScan('請用手機相機掃描教室平板上的 QR Code 打卡'); return; }
   if (!APPS_SCRIPT_URL) {
     renderEmployees([{id:'demo1',name:'測試員工A'},{id:'demo2',name:'測試員工B'}]);
     renderLog([]);
@@ -485,6 +488,7 @@ async function init() {
     renderEmployees(employees);
     renderLog(todayLog);
   } catch(e) {
+    if (e.needScan) return;
     showStatus('error','⚠️ 無法連線，請確認網路或聯絡管理者');
   }
 }
@@ -615,6 +619,7 @@ async function refreshTodayLog() {
     showStatus('success','✅ 已更新今日資料');
     setTimeout(() => clearStatus(), 1500);
   } catch(e) {
+    if (e.needScan) return;
     showStatus('error','❌ 更新失敗，請重試');
   }
 }
@@ -681,7 +686,7 @@ async function punch(type) {
   const emp = employees.find(e => e.id === empId);
   const empName = emp ? emp.name : empId;
   const now = new Date();
-  const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+  let timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
 
   setLoading(true);
   clearStatus();
@@ -700,8 +705,9 @@ async function punch(type) {
   }
 
   try {
-    const res = await apiFetch('punch', { empId, type, timestamp: now.toISOString() });
+    const res = await apiFetch('punch', { empId, type });
     setLoading(false);
+    if (res.time) timeStr = res.time; // 以後端記錄的時間為準
     if (res.success) {
       todayLog = res.todayLog || todayLog;
       renderLog(todayLog);
@@ -722,6 +728,7 @@ async function punch(type) {
     }
   } catch(e) {
     setLoading(false);
+    if (e.needScan) return;
     showStatus('error','❌ 連線失敗，請重試');
   }
 }
@@ -744,9 +751,19 @@ function setLoading(show) {
   document.getElementById('loadingOverlay').classList.toggle('show', show);
 }
 async function apiFetch(action, data={}) {
-  const params = new URLSearchParams({ action, ...data });
-  const res = await fetch(`${APPS_SCRIPT_URL}?${params}`);
-  return res.json();
+  const params = new URLSearchParams({ action, t: QR_TOKEN, ...data });
+  const res = await (await fetch(`${APPS_SCRIPT_URL}?${params}`)).json();
+  if (res.code === 'QR') { needScan(res.message); throw Object.assign(new Error(res.message), { needScan: true }); }
+  return res;
+}
+// 打卡碼不存在或已過期：鎖住打卡，請員工重新掃描
+function needScan(msg) {
+  pinVerified = false;
+  hidePinPad();
+  disableAllBtns();
+  document.getElementById('empSelect').value = '';
+  document.getElementById('empSelect').disabled = true;
+  showStatus('error', msg);
 }
 
 init();
