@@ -31,11 +31,12 @@
   .login-box .btn { width:100%; font-size:18px; padding:12px; }
   #loginMsg { color:var(--orange-light); font-size:16px; min-height:26px; margin:10px 0; }
   #logoutBtn { background:none; color:var(--white); border:1.5px solid var(--border); border-radius:10px; padding:8px 16px; font-size:16px; font-family:inherit; cursor:pointer; }
+  .brand-logo { display:block; width:min(340px, 70vw); height:auto; }
 </style>
 </head>
 <body>
 <button id="logoutBtn" style="display:none" onclick="logout()">登出</button>
-<div class="brand">DANCESOUL</div>
+<img class="brand-logo" src="logo.png" width="1000" height="202" alt="DANCE SOUL">
 <div><div class="clock" id="clock"></div><div class="date" id="date"></div></div>
 <div class="qr-box stale" id="qrBox"><div id="qr"></div><div class="qr-off" id="qrOff">載入中…</div></div>
 <div class="hint">用手機相機掃描 QR Code 打卡</div>
