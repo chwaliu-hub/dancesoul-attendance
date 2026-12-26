@@ -482,16 +482,29 @@ async function init() {
     return;
   }
   try {
-    const res = await apiFetch('getInitData');
+    const res = await apiFetch('clockInit', { device: deviceId() });
+    if (!res.success) throw new Error(res.message);
     employees = res.employees || [];
     todayShifts = res.todayShifts || {};
     todayLog = res.todayLog || [];
     renderEmployees(employees);
     renderLog(todayLog);
+    if (res.me) useBoundPhone(res.me);
   } catch(e) {
     if (e.needScan) return;
     showStatus('error','⚠️ 無法連線，請確認網路或聯絡管理者');
   }
+}
+
+// 綁定過的手機直接認得是誰，不用選名字、也不用輸入 PIN
+function useBoundPhone(empId) {
+  const sel = document.getElementById('empSelect');
+  sel.value = empId;
+  sel.disabled = true;
+  pinVerified = true;
+  hidePinPad();
+  showShift(empId);
+  updatePunchButtons(empId);
 }
 
 function renderEmployees(list) {
@@ -527,9 +540,12 @@ function renderLog(log) {
 // ══════════════════════════════════════════
 //  PIN 邏輯
 // ══════════════════════════════════════════
-function getPinKey(empId) { return `ds_pin_${empId}`; }
-function getStoredPin(empId) { return localStorage.getItem(getPinKey(empId)); }
-function savePin(empId, pin) { localStorage.setItem(getPinKey(empId), pin); }
+// 這支手機的代碼，後端用它認人；綁定和 PIN 都存在後端
+function deviceId() {
+  let id = localStorage.getItem('ds_device');
+  if (!id) { id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem('ds_device', id); }
+  return id;
+}
 
 function showPinPad(hint) {
   pinBuffer = '';
@@ -574,7 +590,7 @@ function pinError(msg) {
   }, 900);
 }
 
-function handlePinComplete() {
+async function handlePinComplete() {
   const empId = document.getElementById('empSelect').value;
   if (pinMode === 'set_new') {
     pinNewTemp = pinBuffer;
@@ -582,28 +598,24 @@ function handlePinComplete() {
     pinMode = 'confirm_new';
     document.getElementById('pinHint').textContent = '再輸入一次確認 PIN 碼';
     updatePinDots();
-  } else if (pinMode === 'confirm_new') {
-    if (pinBuffer === pinNewTemp) {
-      savePin(empId, pinBuffer);
-      pinVerified = true;
-      hidePinPad();
-      updatePunchButtons(empId);
-      showStatus('success', '✅ PIN 碼設定完成！現在可以打卡');
-    } else {
-      pinError('兩次輸入不一致，請重新設定');
-      pinMode = 'set_new';
-      pinNewTemp = '';
-    }
-  } else {
-    // verify
-    const stored = getStoredPin(empId);
-    if (pinBuffer === stored) {
-      pinVerified = true;
-      hidePinPad();
-      updatePunchButtons(empId);
-    } else {
-      pinError('PIN 碼錯誤，請再試一次');
-    }
+    return;
+  }
+  if (pinMode === 'confirm_new' && pinBuffer !== pinNewTemp) {
+    pinError('兩次輸入不一致，請重新設定');
+    pinMode = 'set_new';
+    pinNewTemp = '';
+    return;
+  }
+  setLoading(true);
+  try {
+    const res = await apiFetch('clockBind', { empId, device: deviceId(), pin: pinBuffer });
+    if (!res.success) { pinError(res.message); return; }
+    useBoundPhone(empId);
+    showStatus('success', '✅ 這支手機綁定完成！現在可以打卡');
+  } catch(e) {
+    if (!e.needScan) pinError('連線失敗，請再試一次');
+  } finally {
+    setLoading(false);
   }
 }
 
@@ -611,7 +623,8 @@ function handlePinComplete() {
 async function refreshTodayLog() {
   if (!APPS_SCRIPT_URL) return;
   try {
-    const res = await apiFetch('getInitData');
+    const res = await apiFetch('clockInit', { device: deviceId() });
+    if (!res.success) throw new Error(res.message);
     todayLog = res.todayLog || [];
     todayShifts = res.todayShifts || {};
     renderLog(todayLog);
@@ -628,34 +641,27 @@ async function refreshTodayLog() {
 // ── 選員工 ──
 function onEmpChange() {
   const empId = document.getElementById('empSelect').value;
-  const shiftEl = document.getElementById('shiftInfo');
   clearStatus();
   pinVerified = false;
   hidePinPad();
   disableAllBtns();
+  showShift(empId);
+  if (!empId) return;
 
-  if (!empId) {
-    shiftEl.textContent = '⏳ 請選擇員工查看班表資訊';
-    return;
-  }
-
-  const shift = todayShifts[empId];
-  if (shift) {
-    const display = shift.raw || `${shift.start}～${shift.end}`;
-    shiftEl.textContent = `📋 今日班表：${display}`;
+  if (employees.find(e => e.id === empId).bound) {
+    pinMode = 'verify';
+    showPinPad('這個名字已經綁定另一支手機。換手機請輸入原本的 PIN 碼');
   } else {
-    shiftEl.textContent = '📭 今日無排班（休假）';
-  }
-
-  const stored = getStoredPin(empId);
-  if (!stored) {
     pinMode = 'set_new';
     pinNewTemp = '';
-    showPinPad('首次使用，請設定 4 位數 PIN 碼');
-  } else {
-    pinMode = 'verify';
-    showPinPad('請輸入您的 PIN 碼');
+    showPinPad('第一次使用：設定 4 位數 PIN 碼（換手機時要用，請記住）');
   }
+}
+
+function showShift(empId) {
+  const shift = todayShifts[empId];
+  document.getElementById('shiftInfo').textContent = !empId ? '⏳ 請選擇員工查看班表資訊'
+    : shift ? `📋 今日班表：${shift.raw}` : '📭 今日無排班（休假）';
 }
 
 function disableAllBtns() {
@@ -682,7 +688,7 @@ function updatePunchButtons(empId) {
 async function punch(type) {
   const empId = document.getElementById('empSelect').value;
   if (!empId) { showStatus('error','⚠️ 請先選擇員工'); return; }
-  if (!pinVerified) { showStatus('error','⚠️ 請先通過 PIN 驗證'); return; }
+  if (!pinVerified) { showStatus('error','⚠️ 請先綁定手機'); return; }
 
   const emp = employees.find(e => e.id === empId);
   const empName = emp ? emp.name : empId;
@@ -706,7 +712,7 @@ async function punch(type) {
   }
 
   try {
-    const res = await apiFetch('punch', { empId, type });
+    const res = await apiFetch('clockPunch', { device: deviceId(), type });
     setLoading(false);
     if (res.time) timeStr = res.time; // 以後端記錄的時間為準
     if (res.success) {
@@ -752,8 +758,7 @@ function setLoading(show) {
   document.getElementById('loadingOverlay').classList.toggle('show', show);
 }
 async function apiFetch(action, data={}) {
-  const params = new URLSearchParams({ action, t: QR_TOKEN, ...data });
-  const res = await (await fetch(`${APPS_SCRIPT_URL}?${params}`)).json();
+  const res = await (await fetch(APPS_SCRIPT_URL, { method: 'POST', body: JSON.stringify({ ...data, action, t: QR_TOKEN }) })).json();
   if (res.code === 'QR') { needScan(res.message); throw Object.assign(new Error(res.message), { needScan: true }); }
   return res;
 }
