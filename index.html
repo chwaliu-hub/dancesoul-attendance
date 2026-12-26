@@ -384,6 +384,12 @@
   </div>
 
   <!-- PIN 輸入區 -->
+  <!-- 外勤：後台有勾選的人，沒掃 QR Code 也能打卡 -->
+  <div id="offsiteBox" style="margin-top:18px" hidden>
+    <label for="place" style="display:block;font-size:17px;font-weight:700;margin-bottom:8px;color:var(--white)">外勤打卡：在哪裡？</label>
+    <input id="place" type="text" maxlength="50" placeholder="地點或通告名稱" style="width:100%;font-size:18px;font-family:inherit;padding:14px 16px;border-radius:12px;border:1.5px solid var(--border);background:var(--black-softer);color:var(--white)">
+  </div>
+
   <div class="pin-section" id="pinSection" style="display:none">
     <div class="pin-hint" id="pinHint">請輸入您的 4 位數 PIN 碼</div>
     <div class="pin-dots">
@@ -468,6 +474,7 @@ updateClock();
 let employees = [];
 let todayShifts = {};
 let todayLog = [];
+let offsite = false;     // 外勤模式：沒有現場 QR Code，要填地點
 let pinVerified = false; // 目前是否已通過 PIN 驗證
 let pinBuffer = '';      // 目前輸入的 PIN
 let pinMode = 'verify';  // 'verify' | 'set_new' | 'confirm_new'
@@ -475,7 +482,6 @@ let pinNewTemp = '';     // 設定新 PIN 時暫存第一次輸入
 
 // ── 初始化 ──
 async function init() {
-  if (!QR_TOKEN) { needScan('請用手機相機掃描教室平板上的 QR Code 打卡'); return; }
   if (!APPS_SCRIPT_URL) {
     renderEmployees([{id:'demo1',name:'測試員工A'},{id:'demo2',name:'測試員工B'}]);
     renderLog([]);
@@ -489,6 +495,8 @@ async function init() {
     todayLog = res.todayLog || [];
     renderEmployees(employees);
     renderLog(todayLog);
+    offsite = !!res.offsite;
+    document.getElementById('offsiteBox').hidden = !offsite;
     if (res.me) useBoundPhone(res.me);
   } catch(e) {
     if (e.needScan) return;
@@ -690,6 +698,9 @@ async function punch(type) {
   if (!empId) { showStatus('error','⚠️ 請先選擇員工'); return; }
   if (!pinVerified) { showStatus('error','⚠️ 請先綁定手機'); return; }
 
+  const place = document.getElementById('place').value.trim();
+  if (offsite && !place) { showStatus('error', '⚠️ 請先填寫地點或通告名稱'); document.getElementById('place').focus(); return; }
+
   const emp = employees.find(e => e.id === empId);
   const empName = emp ? emp.name : empId;
   const now = new Date();
@@ -712,7 +723,7 @@ async function punch(type) {
   }
 
   try {
-    const res = await apiFetch('clockPunch', { device: deviceId(), type });
+    const res = await apiFetch('clockPunch', { device: deviceId(), type, place });
     setLoading(false);
     if (res.time) timeStr = res.time; // 以後端記錄的時間為準
     if (res.success) {
@@ -759,7 +770,7 @@ function setLoading(show) {
 }
 async function apiFetch(action, data={}) {
   const res = await (await fetch(APPS_SCRIPT_URL, { method: 'POST', body: JSON.stringify({ ...data, action, t: QR_TOKEN }) })).json();
-  if (res.code === 'QR') { needScan(res.message); throw Object.assign(new Error(res.message), { needScan: true }); }
+  if (res.code === 'QR') { needScan(QR_TOKEN ? res.message : '請用手機相機掃描教室平板上的 QR Code 打卡'); throw Object.assign(new Error(res.message), { needScan: true }); }
   return res;
 }
 // 打卡碼不存在或已過期：鎖住打卡，請員工重新掃描
