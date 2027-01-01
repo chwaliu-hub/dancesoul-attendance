@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>DANCESOUL · 請假單</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { font-family:'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif; background:#F3EEE6; color:#2A2420; font-size:18px; line-height:1.6; padding:24px 16px 60px; }
+  main { max-width:560px; margin:0 auto; }
+  h1 { font-size:28px; margin-bottom:16px; } h2 { font-size:21px; margin-bottom:12px; color:#A34A1A; }
+  .card { background:#FFFDF9; border:1px solid #E4DACB; border-radius:14px; padding:20px; margin-bottom:18px; }
+  label { display:block; font-weight:700; margin:16px 0 6px; }
+  label.opt { display:flex; align-items:center; gap:10px; margin:14px 0 0; font-weight:500; } label.opt input { width:24px; height:24px; }
+  input, select, textarea { width:100%; font:inherit; font-size:18px; padding:12px; border:1px solid #CFC2AF; border-radius:10px; background:#FFF; color:inherit; min-height:50px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:12px; } .two > * { min-width:0; }
+  button { font:inherit; font-size:19px; font-weight:700; width:100%; min-height:56px; padding:12px; border:1px solid #A34A1A; border-radius:12px; background:#A34A1A; color:#FFF; cursor:pointer; margin-top:16px; }
+  button.line { background:transparent; color:#A34A1A; } button:disabled { opacity:.5; }
+  .small { width:auto; min-height:44px; font-size:17px; padding:6px 14px; margin:8px 8px 0 0; }
+  .hint { color:#6E6258; font-size:17px; } .msg { margin-top:12px; font-weight:700; min-height:1.6em; } .bad { color:#B3261E; } .good { color:#3F6B3A; }
+  .item { padding:14px 0; border-top:1px solid #E4DACB; } .item:first-child { border-top:0; padding-top:0; }
+  .tag { display:inline-block; font-size:16px; font-weight:700; padding:2px 10px; border-radius:8px; background:#EFE4D2; } .tag.ok { background:#DDE8D6; color:#2F5A2A; } .tag.no { background:#F3D9D5; color:#8C1D18; }
+  :focus-visible { outline:3px solid #D9925F; outline-offset:2px; }
+  a { color:#A34A1A; font-weight:700; }
+  td { padding:6px 14px 6px 0; vertical-align:top; } td:first-child { color:#6E6258; white-space:nowrap; } table { border-collapse:collapse; }
+</style>
+</head>
+<body>
+<main>
+  <h1>請假單</h1>
+  <div class="card" id="wait">載入中…</div>
+
+  <form class="card" id="form" hidden>
+    <h2 id="who"></h2>
+    <label for="type" style="margin-top:0">假別</label>
+    <select id="type" required>
+      <option value="">請選擇</option><option>特休</option><option>補休</option><option>病假</option><option>生理假</option><option>事假</option><option>家庭照顧假</option><option>婚假</option><option>喪假</option><option>公假</option><option>其他（不給薪）</option>
+    </select>
+    <label class="opt"><input type="checkbox" id="part"> 只請幾個小時</label>
+    <div class="two">
+      <div><label for="from" id="fromLabel">從哪一天</label><input type="date" id="from" max="9999-12-31" required></div>
+      <div id="toBox"><label for="to">到哪一天</label><input type="date" id="to" max="9999-12-31" required></div>
+    </div>
+    <div class="two" id="times" hidden>
+      <div><label for="start">幾點開始</label><input type="time" id="start"></div>
+      <div><label for="end">幾點結束</label><input type="time" id="end"></div>
+    </div>
+    <label for="reason">事由 <span class="hint" id="reasonHint"></span></label>
+    <textarea id="reason" rows="2" maxlength="200"></textarea>
+    <label for="file" id="fileLabel">附件（可不附）</label>
+    <input type="file" id="file" accept="image/*,application/pdf">
+    <p class="hint" id="fileHint">照片或 PDF</p>
+    <button type="submit" id="next">下一步</button>
+    <div class="msg" id="msg" role="alert"></div>
+  </form>
+
+  <div class="card" id="confirm" hidden>
+    <h2>確認一下</h2>
+    <table id="sum"></table>
+    <button id="send">送出給老闆</button>
+    <button class="line" id="back">回去修改</button>
+    <div class="msg" id="msg2" role="alert"></div>
+  </div>
+
+  <div class="card" id="mine" hidden>
+    <h2>我的假單</h2>
+    <div id="list"></div>
+    <input type="file" id="proof" accept="image/*,application/pdf" hidden>
+    <div class="msg" id="msg3" role="alert"></div>
+  </div>
+  <p><a href="./">回打卡頁</a></p>
+</main>
+<script>
+const API = 'https://script.google.com/macros/s/AKfycbyrATGwvPm9jgEOefX82PsBwjlXa6gDLJdiHIpDXIu5trXU8_PxxvZV3zEQt67ByrApGw/exec';
+const $ = id => document.getElementById(id);
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const day = d => `${+d.slice(5, 7)}/${+d.slice(8)}（${'日一二三四五六'[new Date(d + 'T00:00:00').getDay()]}）`;
+const daysText = r => r.days.map(([d, h]) => `${day(d)} ${h} 小時`).join('、');
+const call = async (action, data) => (await fetch(API, { method: 'POST', body: JSON.stringify({ ...data, action }) })).json();
+function say(id, text, good) { $(id).textContent = text; $(id).className = 'msg ' + (good ? 'good' : 'bad'); }
+let device = '', file = null, busy = false, proofId = '';
+try { device = localStorage.getItem('ds_device') || ''; } catch (e) {}
+
+async function load() {
+  try {
+    const res = await call('leaveMe', { device });
+    if (!res.success) {
+      $('wait').innerHTML = res.code === 'PHONE' ? '<b>這裡還不能請假</b><br>請用<b>平常打卡的那支手機、同一個瀏覽器</b>打開這一頁。<br>如果是從 LINE 點進來的，請改用瀏覽器（Safari 或 Chrome）打開。<br>還沒打過卡的人，請先到教室掃 QR Code 綁定手機。' : esc(res.message);
+      return;
+    }
+    $('wait').hidden = true; $('form').hidden = !$('confirm').hidden; $('mine').hidden = false;
+    $('who').textContent = res.name;
+    $('list').innerHTML = res.list.map(r => `<div class="item"><span class="tag ${r.status === '准假' ? 'ok' : r.status === '不准' ? 'no' : ''}">${esc(r.status)}</span> <b>${esc(r.type)}</b>　${esc(daysText(r))}${r.time === '整天' ? '' : `，${esc(r.time)}`}
+      ${r.by ? `<div class="hint">${esc(r.by)}簽核${r.note ? '：' + esc(r.note) : ''}</div>` : ''}
+      ${r.type === '病假' && !r.hasFile && (r.status === '待簽核' || r.status === '准假') ? `<div class="bad">還沒補看診證明</div><button class="line small" data-proof="${esc(r.id)}">補看診證明</button>` : ''}
+      ${r.status === '待簽核' ? `<button class="line small" data-cancel="${esc(r.id)}">取消這張</button>` : ''}</div>`).join('') || '<p class="hint">還沒有請過假</p>';
+  } catch (e) { $('wait').hidden = false; $('wait').textContent = '連線失敗，請重新整理'; }
+}
+
+// 照片先縮小再傳，手機拍的原圖太大
+async function readFile(f) {
+  if (!f) return null;
+  const b64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
+  if (f.type === 'application/pdf') {
+    if (f.size > 5e6) throw new Error('PDF 不能超過 5MB');
+    return { type: f.type, data: await b64(f) };
+  }
+  const url = URL.createObjectURL(f), img = new Image();
+  try { img.src = url; await img.decode(); } catch (e) { throw new Error('這個檔案打不開，請改用照片或 PDF'); } finally { URL.revokeObjectURL(url); }
+  const k = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  const ctx = c.getContext('2d'); ctx.fillStyle = '#FFF'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
+  return { type: 'image/jpeg', data: await b64(await new Promise(ok => c.toBlob(ok, 'image/jpeg', .82))) };
+}
+const values = () => ({ device, type: $('type').value, from: $('from').value, to: $('part').checked ? $('from').value : $('to').value, start: $('part').checked ? $('start').value : '', end: $('part').checked ? $('end').value : '', reason: $('reason').value.trim() });
+
+$('part').onchange = () => {
+  const p = $('part').checked;
+  $('toBox').hidden = p; $('times').hidden = !p; $('to').required = !p; $('start').required = $('end').required = p;
+  $('fromLabel').textContent = p ? '哪一天' : '從哪一天';
+};
+$('from').onchange = () => { if (!$('to').value || $('to').value < $('from').value) $('to').value = $('from').value; };
+$('type').onchange = () => {
+  const sick = $('type').value === '病假';
+  $('fileLabel').textContent = sick ? '看診證明' : '附件（可不附）';
+  $('fileHint').textContent = sick ? '收據、診斷書或藥袋的照片。還沒有的話可以先送出，之後回到這一頁補。' : '照片或 PDF';
+  $('reasonHint').textContent = $('type').value === '生理假' ? '（可不填）' : '';
+};
+$('form').onsubmit = async ev => {
+  ev.preventDefault();
+  if (busy) return;
+  const v = values();
+  if (!v.reason && v.type !== '生理假') { say('msg', '請填寫事由'); $('reason').focus(); return; }
+  busy = true; $('next').disabled = true; say('msg', '檢查中…', true);
+  try {
+    file = await readFile($('file').files[0]);
+    const res = await call('leavePreview', v);
+    if (!res.success) { say('msg', res.message); return; }
+    const total = res.days.reduce((n, d) => n + d[1], 0);
+    $('sum').innerHTML = [['假別', v.type], ['日期', daysText(res)], ...(v.start ? [['時間', `${v.start}～${v.end}`]] : []), ['合計', `${total} 小時`], ['事由', v.reason || '—'], ['附件', file ? $('file').files[0].name : v.type === '病假' ? '還沒附，之後要補' : '沒有']].map(r => `<tr><td>${r[0]}</td><td><b>${esc(r[1])}</b></td></tr>`).join('');
+    say('msg', ''); say('msg2', '');
+    $('form').hidden = true; $('confirm').hidden = false; $('send').focus();
+  } catch (e) { say('msg', e.message === 'Failed to fetch' ? '連線失敗，請再試一次' : e.message); }
+  finally { busy = false; $('next').disabled = false; }
+};
+$('back').onclick = () => { $('confirm').hidden = true; $('form').hidden = false; };
+$('send').onclick = async () => {
+  if (busy) return;
+  busy = true; $('send').disabled = true; say('msg2', '送出中，請不要關掉…', true);
+  try {
+    const res = await call('leaveSend', { ...values(), file });
+    if (!res.success) { say('msg2', res.message); return; }
+    $('form').reset(); $('part').onchange(); $('type').onchange(); file = null;
+    $('confirm').hidden = true;
+    await load();
+    say('msg3', res.mailed ? '已送出，老闆簽核後會顯示在這裡' : '假單已送出，但信沒有寄成功，請跟會計說一聲', res.mailed);
+    $('mine').scrollIntoView();
+  } catch (e) { say('msg2', '連線失敗。請先重新整理，看「我的假單」有沒有這一張，再決定要不要重送'); }
+  finally { busy = false; $('send').disabled = false; }
+};
+$('list').onclick = async ev => {
+  const { cancel, proof } = ev.target.dataset;
+  if (proof) { proofId = proof; $('proof').value = ''; $('proof').click(); return; }
+  if (!cancel || busy || !confirm('確定要取消這張假單嗎？')) return;
+  busy = true;
+  try { const res = await call('leaveCancel', { device, id: cancel }); await load(); say('msg3', res.success ? '已取消' : res.message, res.success); }
+  catch (e) { say('msg3', '連線失敗，請再試一次'); } finally { busy = false; }
+};
+$('proof').onchange = async () => {
+  if (!$('proof').files[0] || busy) return;
+  busy = true; say('msg3', '上傳中…', true);
+  try { const res = await call('leaveProof', { device, id: proofId, file: await readFile($('proof').files[0]) }); await load(); say('msg3', res.success ? '看診證明已補上' : res.message, res.success); }
+  catch (e) { say('msg3', e.message === 'Failed to fetch' ? '連線失敗，請再試一次' : e.message); } finally { busy = false; }
+};
+load();
+</script>
+</body>
+</html>
