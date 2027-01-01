@@ -362,14 +362,15 @@
 
 <!-- 晚下班滿 30 分鐘才會跳出來 -->
 <dialog id="otDlg" aria-labelledby="otTitle">
-  <h2 id="otTitle">晚下班是因為工作嗎？</h2>
+  <h2 id="otTitle">是否加班？</h2>
   <p id="otText"></p>
+  <p style="margin-top:12px;color:var(--orange-light)">PT 晚下班經老闆同意後，會照時薪計算；當天工作超過 8 小時的部分，才另外加成。</p>
   <div class="btn-row" id="otChoice" style="margin-top:18px">
-    <button class="btn btn-in" onclick="otYes()">是，有在工作</button>
+    <button class="btn btn-in" onclick="otYes()">是，有加班</button>
     <button class="btn btn-break" onclick="sendOt(false)">不是</button>
   </div>
   <div id="otForm" hidden>
-    <label for="otReason">做了什麼工作？</label>
+    <label for="otReason">加班事由</label>
     <textarea id="otReason" rows="3" maxlength="100" placeholder="例如：教新同事用系統"></textarea>
     <button class="btn btn-in" style="width:100%;margin-top:14px" onclick="sendOt(true)">送出</button>
   </div>
@@ -812,7 +813,7 @@ function needScan(msg) {
 document.getElementById('otDlg').addEventListener('cancel', e => e.preventDefault()); // 一定要回答
 function askOt(ask) {
   if (!ask) return;
-  document.getElementById('otText').textContent = `下班卡已經打好了。你比班表晚了 ${ask.minutes} 分鐘，老闆同意後，這段時間才會算薪水。`;
+  document.getElementById('otText').textContent = `下班卡已經打好了。你比班表晚了 ${ask.minutes} 分鐘。`;
   document.getElementById('otDlg').showModal();
 }
 function otYes() {
@@ -824,7 +825,7 @@ function otYes() {
 let otBusy = false;
 async function sendOt(yes) {
   const err = document.getElementById('otErr'), reason = document.getElementById('otReason').value.trim();
-  if (yes && !reason) { err.textContent = '請填寫做了什麼工作'; return; }
+  if (yes && !reason) { err.textContent = '請填寫加班事由'; return; }
   if (otBusy) return;
   otBusy = true;
   err.textContent = '送出中…';
@@ -832,8 +833,8 @@ async function sendOt(yes) {
     const res = await apiFetch('clockOt', { device: deviceId(), yes, reason });
     if (!res.success) { err.textContent = res.message; return; }
     document.getElementById('otDlg').close();
-    if (yes && res.mailed === false) showStatus('late', '⚠️ 已記錄，但信沒有寄給老闆，請跟會計說一聲');
-    else showStatus('success', yes ? '✅ 已寄給老闆簽核，同意後才會算薪水。結果在「我要請假・看簽核結果」' : '✅ 已記錄：晚下班不是因為工作');
+    if (yes && res.mailed === false) showStatus('late', '⚠️ 加班事由已記錄，但信沒有寄給老闆，請跟會計說一聲');
+    else showStatus('success', yes ? '✅ 已寄給老闆簽核，同意後才算加班。結果在「我要請假・看簽核結果」' : '✅ 已記錄：沒有加班');
   } catch(e) { err.textContent = '連線失敗，請再按一次'; }
   finally { otBusy = false; }
 }
