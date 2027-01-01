@@ -71,6 +71,10 @@
     <input type="file" id="proof" accept="image/*,application/pdf" hidden>
     <div class="msg" id="msg3" role="alert"></div>
   </div>
+  <div class="card" id="myOt" hidden>
+    <h2>我的加班</h2>
+    <div id="otList"></div>
+  </div>
   <p><a href="./">回打卡頁</a></p>
 </main>
 <script>
@@ -97,6 +101,8 @@ async function load() {
       ${r.by ? `<div class="hint">${esc(r.by)}簽核${r.note ? '：' + esc(r.note) : ''}</div>` : ''}
       ${r.type === '病假' && !r.hasFile && (r.status === '待簽核' || r.status === '准假') ? `<div class="bad">還沒補看診證明</div><button class="line small" data-proof="${esc(r.id)}">補看診證明</button>` : ''}
       ${r.status === '待簽核' ? `<button class="line small" data-cancel="${esc(r.id)}">取消這張</button>` : ''}</div>`).join('') || '<p class="hint">還沒有請過假</p>';
+    $('myOt').hidden = !(res.ot || []).length;
+    $('otList').innerHTML = (res.ot || []).map(o => `<div class="item"><span class="tag ${o.decision === '同意' ? 'ok' : o.decision === '不算' ? 'no' : ''}">${o.decision === '申請' ? '待簽核' : o.decision === '同意' ? '同意' : '不算加班'}</span> <b>${esc(day(o.date))}</b>　${esc(o.reason)}${o.by ? `<div class="hint">${esc(o.by)}簽核${o.note ? '：' + esc(o.note) : ''}</div>` : ''}</div>`).join('');
   } catch (e) { $('wait').hidden = false; $('wait').textContent = '連線失敗，請重新整理'; }
 }
 

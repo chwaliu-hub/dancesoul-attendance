@@ -49,12 +49,19 @@ const day = d => `${+d.slice(5, 7)}/${+d.slice(8)}（${'日一二三四五六'[n
 const daysText = r => r.days.map(([d, h]) => `${day(d)} ${h} 小時`).join('、');
 const call = async (action, data) => (await fetch(API, { method: 'POST', body: JSON.stringify({ ...data, action }) })).json();
 function say(id, text, good) { $(id).textContent = text; $(id).className = 'msg ' + (good ? 'good' : 'bad'); }
-const [id, key] = location.hash.slice(1).split('.');
+const parts = location.hash.slice(1).split('.'), isOt = parts[0] === 'ot', [id, key] = isOt ? parts.slice(1) : parts, kind = isOt ? 'ot' : '';
+if (isOt) { document.title = 'DANCESOUL · 加班簽核'; document.querySelector('h1').textContent = '加班簽核'; document.querySelector('[data-ok="1"]').textContent = '同意加班'; document.querySelector('[data-ok="0"]').textContent = '不算加班'; }
 let busy = false;
 async function load() {
   try {
-    const res = await call('bossLeave', { id, key });
+    const res = await call('bossLeave', { id, key, kind });
     if (!res.success) { $('info').textContent = res.message; return; }
+    if (isOt) {
+      const o = res.ot, open = o.decision === '申請';
+      $('info').innerHTML = `<h2>${open ? `${esc(res.boss)}，請簽核` : o.decision === '同意' ? '已同意加班' : '不算加班'}</h2><table>${[['員工', o.name], ['日期', day(o.date)], ['班表下班', o.end], ['實際下班', o.out], ['加班', `${o.hours} 小時`], ['事由', o.reason], ...(o.by ? [['簽核人', o.by], ['說明', o.note || '—']] : [])].map(x => `<tr><td>${x[0]}</td><td><b>${esc(x[1])}</b></td></tr>`).join('')}</table>`;
+      $('act').hidden = !open;
+      return;
+    }
     const r = res.request, open = r.status === '待簽核', total = r.days.reduce((n, d) => n + d[1], 0);
     $('info').innerHTML = `<h2>${open ? `${esc(res.boss)}，請簽核` : esc(r.status)}</h2><table>${[['員工', r.name], ['假別', r.type], ['日期', daysText(r)], ['時間', r.time], ['合計', `${total} 小時`], ['事由', r.reason || '—'], ['證明', r.hasFile ? '已附，在信的附件裡（信裡沒有的話，是後來補的，請找會計看）' : r.type === '病假' ? '還沒附，之後補' : '沒有'], ...(r.by ? [['簽核人', r.by], ['說明', r.note || '—']] : [])].map(x => `<tr><td>${x[0]}</td><td><b>${esc(x[1])}</b></td></tr>`).join('')}</table>`;
     $('act').hidden = !open;
@@ -66,7 +73,7 @@ $('act').onclick = async ev => {
   busy = true; say('msg', '處理中…', true);
   document.querySelectorAll('#act button').forEach(b => b.disabled = true);
   try {
-    const res = await call('bossDecide', { id, key, ok: ok === '1', note: $('note').value.trim() });
+    const res = await call('bossDecide', { id, key, kind, ok: ok === '1', note: $('note').value.trim() });
     await load();
     say('msg', res.success ? '已完成，可以關掉這一頁' : res.message, res.success);
   } catch (e) { say('msg', '連線失敗，請重新整理看有沒有簽成功'); }

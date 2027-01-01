@@ -459,7 +459,7 @@
   </div>
 </div>
 
-<a href="leave.html" style="display:block;width:100%;max-width:480px;margin-bottom:16px;padding:18px;border:1.5px solid var(--orange);border-radius:16px;color:var(--orange-light);font-size:19px;font-weight:700;text-align:center;text-decoration:none">我要請假</a>
+<a href="leave.html" style="display:block;width:100%;max-width:480px;margin-bottom:16px;padding:18px;border:1.5px solid var(--orange);border-radius:16px;color:var(--orange-light);font-size:19px;font-weight:700;text-align:center;text-decoration:none">我要請假・看簽核結果</a>
 
 <!-- 今日出勤紀錄 -->
 <div class="card">
@@ -832,7 +832,8 @@ async function sendOt(yes) {
     const res = await apiFetch('clockOt', { device: deviceId(), yes, reason });
     if (!res.success) { err.textContent = res.message; return; }
     document.getElementById('otDlg').close();
-    showStatus('success', yes ? '✅ 加班事由已送出，請找老闆簽名，會計確認後才算加班' : '✅ 已記錄：沒有加班');
+    if (yes && res.mailed === false) showStatus('late', '⚠️ 加班事由已記錄，但信沒有寄給老闆，請跟會計說一聲');
+    else showStatus('success', yes ? '✅ 已寄給老闆簽核，同意後才算加班。結果在「我要請假・看簽核結果」' : '✅ 已記錄：沒有加班');
   } catch(e) { err.textContent = '連線失敗，請再按一次'; }
   finally { otBusy = false; }
 }
