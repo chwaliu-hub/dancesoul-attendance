@@ -346,6 +346,11 @@
   .pin-btn:active { background: var(--orange-pale); transform: scale(0.95); }
   .pin-btn.del { font-size: 18px; background: var(--red-pale); color: var(--red); border-color: var(--red-pale); }
   .pin-hint { font-size: 13px; color: var(--text-muted); text-align: center; margin-bottom: 10px; font-weight: 500; }
+  #otDlg { margin:auto; width:min(440px, calc(100vw - 32px)); padding:24px; border:1.5px solid var(--orange); border-radius:20px; background:var(--black-soft); color:var(--white); }
+  #otDlg::backdrop { background:rgba(0,0,0,0.8); }
+  #otDlg h2 { font-size:24px; margin-bottom:10px; } #otDlg p, #otDlg label { font-size:18px; line-height:1.6; } #otDlg label { display:block; font-weight:700; margin:16px 0 8px; }
+  #otDlg textarea { width:100%; font:inherit; font-size:18px; padding:14px 16px; border-radius:12px; border:1.5px solid var(--border); background:var(--black-softer); color:var(--white); }
+  #otErr { color:var(--red); font-size:17px; min-height:1.6em; margin-top:8px; }
   .brand-logo { display:block; width:min(260px, 70vw); height:auto; }
 </style>
 </head>
@@ -354,6 +359,22 @@
 <div class="loading-overlay" id="loadingOverlay">
   <div class="spinner"></div>
 </div>
+
+<!-- 晚下班滿 30 分鐘才會跳出來 -->
+<dialog id="otDlg" aria-labelledby="otTitle">
+  <h2 id="otTitle">是否加班？</h2>
+  <p id="otText"></p>
+  <div class="btn-row" id="otChoice" style="margin-top:18px">
+    <button class="btn btn-in" onclick="otYes()">是，有加班</button>
+    <button class="btn btn-break" onclick="sendOt(false)">不是</button>
+  </div>
+  <div id="otForm" hidden>
+    <label for="otReason">加班事由</label>
+    <textarea id="otReason" rows="3" maxlength="100" placeholder="例如：教新同事用系統"></textarea>
+    <button class="btn btn-in" style="width:100%;margin-top:14px" onclick="sendOt(true)">送出</button>
+  </div>
+  <div id="otErr" role="alert"></div>
+</dialog>
 
 <!-- Header -->
 <div class="header">
@@ -498,6 +519,7 @@ async function init() {
     offsite = !!res.offsite;
     document.getElementById('offsiteBox').hidden = !offsite;
     if (res.me) useBoundPhone(res.me);
+    askOt(res.otAsk);
   } catch(e) {
     if (e.needScan) return;
     showStatus('error','⚠️ 無法連線，請確認網路或聯絡管理者');
@@ -736,6 +758,7 @@ async function punch(type) {
       } else if (type === 'out') {
         if (res.status === 'early') showStatus('late', `⚠️ ${empName} 下班打卡 ${timeStr}（早退 ${res.earlyMinutes} 分鐘）`);
         else showStatus('success', `✅ ${empName} 下班打卡成功！${timeStr}`);
+        askOt(res.otAsk);
       } else if (type === 'break') {
         showStatus('success', `☕ ${empName} 休息開始 ${timeStr}`);
       } else if (type === 'break_end') {
@@ -781,6 +804,35 @@ function needScan(msg) {
   document.getElementById('empSelect').value = '';
   document.getElementById('empSelect').disabled = true;
   showStatus('error', msg);
+}
+
+// ── 晚下班：問是不是加班 ──
+document.getElementById('otDlg').addEventListener('cancel', e => e.preventDefault()); // 一定要回答
+function askOt(ask) {
+  if (!ask) return;
+  document.getElementById('otText').textContent = `下班卡已經打好了。你比班表晚了 ${ask.minutes} 分鐘。`;
+  document.getElementById('otDlg').showModal();
+}
+function otYes() {
+  document.getElementById('otChoice').hidden = true;
+  document.getElementById('otChoice').style.display = 'none';
+  document.getElementById('otForm').hidden = false;
+  document.getElementById('otReason').focus();
+}
+let otBusy = false;
+async function sendOt(yes) {
+  const err = document.getElementById('otErr'), reason = document.getElementById('otReason').value.trim();
+  if (yes && !reason) { err.textContent = '請填寫加班事由'; return; }
+  if (otBusy) return;
+  otBusy = true;
+  err.textContent = '送出中…';
+  try {
+    const res = await apiFetch('clockOt', { device: deviceId(), yes, reason });
+    if (!res.success) { err.textContent = res.message; return; }
+    document.getElementById('otDlg').close();
+    showStatus('success', yes ? '✅ 加班事由已送出，請找老闆簽名，會計確認後才算加班' : '✅ 已記錄：沒有加班');
+  } catch(e) { err.textContent = '連線失敗，請再按一次'; }
+  finally { otBusy = false; }
 }
 
 init();
